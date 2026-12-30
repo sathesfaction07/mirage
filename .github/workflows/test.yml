@@ -15,7 +15,7 @@ jobs:
     env:
       # Rich wraps to the terminal width and a CI runner reports 80. The greps below assert on
       # whole sentences, so give it room rather than matching fragments.
-      COLUMNS: "200"
+      COLUMNS: "400"
 
     steps:
       - uses: actions/checkout@v4
@@ -332,7 +332,7 @@ jobs:
           mirage report | grep -q 'It is events x how many got reported'
           mirage report | grep -q 'newest bucket is EXCLUDED from every direction'
           mirage report | grep -q 'NOT evidence of a change'
-          mirage trend | grep -q 'Nothing in the escalations chooses between them'
+          mirage trend | grep -q 'so there is no direction here to depend on anything'
           mirage trend | grep -q 'revision that splits a category deletes it'
           mirage trend | grep -q 'not the same as the rate being flat'
           mirage evidence | grep -q 'Both of these are a 3x increase'
@@ -343,7 +343,7 @@ jobs:
           mirage mapping | grep -q 'It is inside it'
           mirage unit | grep -q 'subtracts most from the period that went worst'
           mirage unit | grep -q 'DISTINCT UNDERLYING PROBLEM'
-          mirage censoring | grep -q 'There is no third option'
+          mirage censoring | grep -q 'Nothing takes care of the lag'
           mirage censoring | grep -q 'not because anything improved'
           mirage gaps | grep -q 'adding a section makes this WORSE'
           mirage gaps | grep -q 'invisible by volume and prominent by rate'
@@ -352,7 +352,7 @@ jobs:
           mirage doctor | grep -q 'only how many were recorded'
           mirage doctor | grep -q 'alpha 0.05 is a convention'
           mirage explain returns | grep -q 'unit=TICKET grain=MONTH mapping=v2'
-          mirage explain misc | grep -q 'fewer than two comparable buckets'
+          mirage explain misc | grep -q 'There is no RATIO to report'
           mirage explain nonsense | grep -q "no category 'nonsense'"
           echo "all commands explain themselves"
 
