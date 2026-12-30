@@ -67,9 +67,7 @@ is no route from this kind of evidence to "the rate is the same". A test pins th
 | `UNKNOWN` | a comparison ran and was unconvincing | enough buckets, not enough volume |
 | `no_comparison_possible` | no comparison could be formed | fewer than two usable buckets |
 
-Conflating them was a defect. Separating them produced a finding: `misc` occupies one month and
-two ISO weeks, so **12 of its 24 readings can be compared and 12 cannot** — the bucket width
-decides whether the question can be asked, before any evidence is weighed.
+Conflating them was a defect.
 
 ## Exposure is a denominator, and it is doing real work
 
@@ -80,8 +78,8 @@ decides whether the question can be asked, before any evidence is weighed.
 - **cut-off** — the newest bucket is only as wide as the part of it that has happened.
 
 `evidence.claim` therefore tests against `days_after / (days_before + days_after)` rather than
-0.5. The correction is asymmetric: ignoring it makes declines look real and increases look
-weak, so an unadjusted monthly report is tilted toward reporting improvement.
+0.5. Ignoring it makes a January-to-February decline look real and an increase look
+weak; from February to March it is the other way round.
 
 Everything downstream of a rate inherits one assumption nothing here can check — that
 escalations arrive uniformly inside a bucket. `doctor` prints it under *never measured*.
@@ -92,7 +90,7 @@ escalations arrive uniformly inside a bucket. `doctor` prints it under *never me
 |:--|:--|:--|
 | `mapping_version` | which labels are one category | `v1` falls 10→6, `v2` rises 10→12 |
 | `unit` | what one thing is | tickets 6→9 up, cases 6→4 down |
-| `grain` | bucket width | decides whether `misc` is comparable at all |
+| `grain` | bucket width | `returns` 6→9 by month, 6→3 by week |
 | `complete_only` | is the unfinished bucket in | changes which two buckets anchor the claim |
 | `alpha` | how much evidence is enough | a convention, from nowhere in particular |
 
@@ -101,7 +99,7 @@ never measured, because the three are indistinguishable in a finished report.
 
 ## The gate's dividing line
 
-**Can the producer of the export fix it?** Five faults can, and each names its fix. Twelve
+**Can the producer of the export fix it?** Five faults can, and each names its fix. Fourteen
 findings cannot, and are printed without failing.
 
 Nobody can fix February being short. A gate that failed on ambiguity would fail on every real

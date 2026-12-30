@@ -17,31 +17,53 @@ import itertools
 from pydantic import BaseModel, ConfigDict
 
 from . import evidence
-from .models import Direction, RatioClaim, Series
+from .models import Bucket, Direction, RatioClaim, Series
+
+Half = tuple[Bucket, ...]
 
 
-def endpoints(series: Series, *, complete_only: bool) -> tuple | None:
-    """The two buckets a first-versus-last trend actually compares.
+def halves(series: Series, *, complete_only: bool) -> tuple[Half, Half] | None:
+    """The earlier and the later half of the usable buckets, which a trend compares.
 
-    `complete_only` drops the unfinished newest bucket. That is not a detail: it changes
-    which two numbers the whole claim rests on, and dropping it makes the report silent
-    about the current month.
+    With two buckets that is one against the other, and with three the first against the last:
+    of an odd number the middle one is not used. It used to be the first against the last
+    always, which by week set two weeks out of ten against each other and ignored the rest.
+
+    `complete_only` drops the unfinished newest bucket, and the ones before it that are still
+    missing late recordings. (An old bucket with one late recording stays: dropping it took
+    whole months out of the comparison without a word.) That is not a detail: it changes
+    which numbers the whole claim rests on, and makes the report silent about the current
+    month.
     """
-    pool = series.complete_buckets if complete_only else series.buckets
+    pool = list(series.buckets)
+    while complete_only and pool and not pool[-1].trustworthy:
+        pool.pop()
     usable = [b for b in pool if b.exposure.elapsed_days > 0]
     if len(usable) < 2:
         return None
-    return usable[0], usable[-1]
+    size = len(usable) // 2
+    return tuple(usable[:size]), tuple(usable[-size:])
 
 
 def trend(series: Series, *, alpha: float, complete_only: bool = True) -> RatioClaim | None:
-    pair = endpoints(series, complete_only=complete_only)
+    pair = halves(series, complete_only=complete_only)
     if pair is None:
         return None
     before, after = pair
-    return evidence.compare_buckets(
-        f"{series.category} {before.label}->{after.label}", before, after, alpha=alpha
+    return evidence.claim(
+        f"{series.category} {_name(before)}->{_name(after)}",
+        count_before=sum(b.count for b in before),
+        count_after=sum(b.count for b in after),
+        days_before=sum(b.exposure.elapsed_days for b in before),
+        days_after=sum(b.exposure.elapsed_days for b in after),
+        alpha=alpha,
     )
+
+
+def _name(half: Half) -> str:
+    if len(half) == 1:
+        return half[0].label
+    return f"{half[0].label}..{half[-1].label}"
 
 
 class Choice(BaseModel):
@@ -95,7 +117,9 @@ class Sensitivity(BaseModel):
 
     @property
     def directions(self) -> tuple[Direction, ...]:
-        return tuple(sorted({c.direction for c in self.choices}, key=lambda d: d.value))
+        """From the readings that could compare. One that could not has no opinion."""
+        asked = self.comparable_choices or self.choices
+        return tuple(sorted({c.direction for c in asked}, key=lambda d: d.value))
 
     @property
     def distinct_directions(self) -> int:
@@ -104,6 +128,11 @@ class Sensitivity(BaseModel):
     @property
     def direction_is_a_choice(self) -> bool:
         return self.distinct_directions > 1
+
+    @property
+    def contradictory(self) -> bool:
+        """One reading says up and another says down, both with evidence."""
+        return {Direction.UP, Direction.DOWN} <= set(self.directions)
 
     @property
     def comparable_choices(self) -> tuple[Choice, ...]:
@@ -151,10 +180,9 @@ class Sensitivity(BaseModel):
         partly = len(self.comparable_choices)
         if partly and partly < len(self.choices):
             head += (
-                f" Only {partly} of them could form a comparison at all: under one grain the "
-                "category occupies two buckets and under the other it occupies one, so the "
-                "bucket width decides whether the question can even be ASKED, before any "
-                "evidence is weighed."
+                f" Only {partly} of them could form a comparison at all: the others have fewer "
+                "than two usable buckets, so the settings decide whether the question can even "
+                "be ASKED, before any evidence is weighed."
             )
         if self.never_established:
             return (
@@ -166,6 +194,13 @@ class Sensitivity(BaseModel):
             return (
                 head
                 + f" Every reading says {only}, so this one does not depend on the settings."
+            )
+        if not self.contradictory:
+            found = next(d for d in self.directions if d is not Direction.UNKNOWN)
+            count = sum(c.direction is found for c in self.comparable_choices)
+            head += (
+                f" {count} of {partly} readings say {found.value}; the others lack the evidence "
+                "to say anything, and none says the opposite."
             )
         return (
             head

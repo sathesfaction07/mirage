@@ -44,17 +44,14 @@ directions rather than the one the settings selected.**
 
 ## Consequences
 
-**Good.** The headline is honest and specific: of 4 categories, **0** show a direction that
-survives every reading, **2** have their direction decided by the settings, and **2** were
-tested under every reading and never convinced. A report that picked one configuration would
-have published two trends.
+**Good.** The headline is honest and specific: of 4 categories, all **4** were tested under
+every reading and never convinced. (This record first said that two had their direction decided
+by the settings. Both were made by the tool: it measured each category from its own first ticket,
+and by week compared one week with one other.)
 
 **Good.** It caught a case the project brief's framing hides entirely. `v3_split` **deletes**
 `delivery_timing`, so 8 of its 24 readings cannot be run — its trend line does not fall, it
 disappears. Reported rather than skipped, after an earlier version skipped it silently.
-
-**Good.** Separating "unconvincing" from "untestable" produced a finding: the grain decides
-whether `misc` is comparable at all, 12 readings of 24.
 
 **Bad.** 24 readings per category is expensive and verbose. A tool that built one series would
 run faster and have nothing to say, but the output is undeniably harder to skim.

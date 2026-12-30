@@ -167,7 +167,8 @@ class Exposure(BaseModel):
 
     @property
     def is_complete(self) -> bool:
-        return self.as_of >= self.end
+        """The cut-off day itself counts as elapsed, so the last day completes a bucket."""
+        return self.elapsed_days == self.nominal_days
 
     @property
     def elapsed_fraction(self) -> float:

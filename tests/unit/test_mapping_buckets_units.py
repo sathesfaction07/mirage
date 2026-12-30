@@ -68,8 +68,8 @@ class TestMergingCanReverseTheTrend:
             rows, category="delivery_timing", mapping=merged, unit=Unit.TICKET,
             grain=Grain.MONTH, as_of=AS_OF,
         )
-        assert [b.count for b in down.buckets] == [10, 6], "unmerged: falls"
-        assert [b.count for b in up.buckets] == [10, 12], "merged: rises"
+        assert [b.count for b in down.buckets] == [10, 6, 0], "unmerged: falls"
+        assert [b.count for b in up.buckets] == [10, 12, 0], "merged: rises"
 
     def test_the_merges_are_reported(self):
         merged = _mapping(
@@ -179,13 +179,6 @@ class TestGrainsDisagree:
         _, start, end = buckets.week_bounds(dt.date(2026, 2, 26))
         assert start.month == 2 and end.month == 3, "one bucket, two months"
 
-    def test_the_grain_can_decide_whether_a_question_is_even_askable(self, analysis):
-        """misc sits in one month and two ISO weeks, so half its readings cannot compare."""
-        found = next(s for s in analysis.sensitivities if s.category == "misc")
-        assert len(found.comparable_choices) == 12
-        assert len(found.choices) == 24
-        assert "decides whether the question can even be ASKED" in found.summary()
-
 
 class TestGapsAreFilledWithZeroNotOmitted:
     def test_an_empty_month_between_two_busy_ones_is_a_zero(self):
@@ -194,7 +187,7 @@ class TestGapsAreFilledWithZeroNotOmitted:
         series = buckets.build_series(
             rows, category="delivery_timing",
             mapping=_mapping(**{"shipping delay": "delivery_timing"}),
-            unit=Unit.TICKET, grain=Grain.MONTH, as_of=dt.date(2026, 4, 1),
+            unit=Unit.TICKET, grain=Grain.MONTH, as_of=dt.date(2026, 3, 31),
         )
         assert [b.label for b in series.buckets] == ["2026-01", "2026-02", "2026-03"]
         assert [b.count for b in series.buckets] == [1, 0, 1]
@@ -291,23 +284,25 @@ class TestCensoring:
         assert found.visible == 2 and found.late_arrivals == 1
         assert found.true_so_far == 3
         assert found.understated_by == pytest.approx(1 / 3)
-        assert "understates the month-to-date by 33%" in found.summary()
+        assert "understates this bucket so far by 33%" in found.summary()
 
     def test_it_names_the_dilemma_and_refuses_to_resolve_it(self, analysis):
         text = analysis.censored[0].summary()
-        assert "silent about the only month anybody is asking about" in text
-        assert "a decline that is made of the calendar and the lag" in text
-        assert "There is no third option" in text
+        assert "silent about the only period anybody is asking about" in text
+        assert "a decline made of the calendar and the lag" in text
+        assert "Nothing takes care of the lag" in text
 
     def test_it_carries_its_category_so_two_entries_are_distinguishable(self, analysis):
-        assert len(analysis.censored) == 2
-        assert {c.category for c in analysis.censored} == {"delivery_timing", "returns"}
+        assert [c.category for c in analysis.censored] == list(analysis.categories)
+        assert {c.category for c in analysis.censored if c.late_arrivals} == {
+            "delivery_timing", "returns"
+        }
         assert all(c.category in c.summary() for c in analysis.censored)
 
     def test_nothing_is_censored_once_the_month_is_over(self, settings):
         from escalation_insight.aggregate import run
 
-        later = run(settings.model_copy(update={"as_of": dt.date(2026, 4, 15)}))
+        later = run(settings.model_copy(update={"as_of": dt.date(2026, 4, 30)}))
         assert later.censored == ()
 
     def test_a_bucket_with_no_late_arrivals_omits_the_understatement_line(self):
@@ -317,8 +312,8 @@ class TestCensoring:
                         mapping_version="v", buckets=(Bucket(exposure=mar, count=3),))
         found = buckets.censoring(series)
         assert found.late_arrivals == 0
-        assert "understates the month-to-date" not in found.summary()
-        assert "There is no third option" in found.summary()
+        assert "understates this bucket" not in found.summary()
+        assert "Nothing takes care of the lag" in found.summary()
 
     def test_an_empty_partial_bucket_has_no_understatement_to_report(self):
         mar = Exposure(label="2026-03", start=dt.date(2026, 3, 1), end=dt.date(2026, 4, 1),

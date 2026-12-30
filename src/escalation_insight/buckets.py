@@ -98,38 +98,39 @@ def build_series(
     grain: Grain,
     as_of: dt.date,
 ) -> Series:
-    """Every bucket between the first and last escalation, with gaps filled.
+    """Every bucket of the EXPORT, from its first ticket to the cut-off, with gaps filled.
+
+    Not from this category's first ticket to its last. That left out the months in which a
+    problem had stopped, so 40 escalations and then none was "fewer than two buckets" and no
+    fall was ever reported.
+
+    A ticket opened after the cut-off had not happened yet, so it is in no bucket.
 
     Gaps are filled with zero rather than omitted, because a missing bucket and a zero
     bucket render identically in a chart and mean different things -- and an omitted bucket
     silently shortens the window a trend is measured over.
     """
-    counted = collapse(tickets, unit)
+    happened = [t for t in tickets if t.opened_at is not None and t.opened_at <= as_of]
+    # Mapped first, collapsed second: a case whose first ticket has an unknown label still
+    # counts by its next one.
+    counted = collapse(
+        [t for t in happened if mapping.canonical(t.raw_category) == category], unit, as_of
+    )
     on_time: dict[str, int] = defaultdict(int)
     late: dict[str, int] = defaultdict(int)
     for ticket in counted:
         placed = assign(ticket, mapping, grain, as_of)
-        if placed.category != category or placed.bucket is None:
-            continue
         (late if placed.late else on_time)[placed.bucket] += 1
 
-    labels = sorted(set(on_time) | set(late))
-    if not labels:
+    if not counted:
         return Series(
             category=category, unit=unit, grain=grain,
             mapping_version=mapping.version, buckets=(),
         )
 
-    spans: dict[str, tuple[dt.date, dt.date]] = {}
-    for ticket in counted:
-        if ticket.opened_at is None:
-            continue
-        label, start, end = bounds(ticket.opened_at, grain)
-        spans[label] = (start, end)
-
-    walk = spans[labels[0]][0]
+    walk = bounds(min(t.opened_at for t in happened), grain)[1]
     ordered: list[Bucket] = []
-    while walk < spans[labels[-1]][1]:
+    while walk <= as_of:
         label, start, end = bounds(walk, grain)
         ordered.append(
             Bucket(
@@ -168,22 +169,26 @@ class Censoring(BaseModel):
         return self.late_arrivals / self.true_so_far
 
     def summary(self) -> str:
+        state = (
+            "it is not finished" if self.elapsed_days < self.nominal_days
+            else "its days are over, but its recordings are not all in"
+        )
         lines = [
-            f"{self.category}: {self.label} is the newest bucket and it is not finished: "
+            f"{self.category}: {self.label} is the newest bucket and {state}: "
             f"{self.elapsed_days} of {self.nominal_days} days.",
             f"  visible when this ran: {self.visible}",
             f"  already happened but recorded after the cut-off: {self.late_arrivals}",
         ]
         if self.understated_by is not None and self.late_arrivals:
             lines.append(
-                f"  so the export understates the month-to-date by "
+                f"  so the export understates this bucket so far by "
                 f"{self.understated_by:.0%}, and every one of those was real at the time."
             )
         lines.append(
-            "  Drop this bucket and the report is silent about the only month anybody is "
-            "asking about. Keep it and the report shows a decline that is made of the "
-            "calendar and the lag. There is no third option, and choosing is not a "
-            "statistical act."
+            "  Drop this bucket and the report is silent about the only period anybody is "
+            "asking about. Keep it and compare counts, and there is a decline made of the "
+            "calendar and the lag. Dividing by the days elapsed, as this tool does, takes care "
+            "of the calendar. Nothing takes care of the lag."
         )
         return "\n".join(lines)
 

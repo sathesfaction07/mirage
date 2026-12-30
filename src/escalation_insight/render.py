@@ -53,15 +53,13 @@ def show_report(analysis: Analysis) -> None:
     if analysis.settings.complete_only and analysis.censored:
         console.print(
             f"[yellow]The newest bucket is EXCLUDED from every direction below, so nothing "
-            f"here describes {analysis.censored[0].label}. Including it would compare a "
-            "part-month against a whole one.[/yellow]"
+            f"here describes {analysis.censored[0].label}. Including it divides by "
+            "the days elapsed, but escalations not recorded yet would still be missing."
+            "[/yellow]"
         )
     console.print("[bold]The direction, under the active settings[/bold]")
     for series in analysis.active:
-        claim = trend_mod.trend(
-            series, alpha=analysis.settings.alpha,
-            complete_only=analysis.settings.complete_only,
-        )
+        claim = analysis.claim(series)
         console.print(f"  {claim.headline()}" if claim else
                       f"  {series.category}: fewer than two comparable buckets, so no claim.")
     console.print()
@@ -107,10 +105,11 @@ def show_evidence(analysis: Analysis) -> None:
     console.print()
     console.print("[bold]Could each comparison have found anything at all?[/bold]")
     for series in analysis.active:
-        floor = evidence.power_floor(
-            total=series.total, days_before=31, days_after=28, alpha=analysis.settings.alpha
-        )
-        console.print(f"  {series.category}: {floor.summary()}")
+        compared = analysis.claim(series)
+        if compared is None:
+            console.print(f"  {series.category}: fewer than two comparable buckets.")
+            continue
+        console.print(f"  {compared.label}: {evidence.power_of(compared).summary()}")
     console.print()
     console.print(f"[dim]{evidence.why_a_ratio_is_not_a_finding()}[/dim]")
 
@@ -228,6 +227,7 @@ def show_doctor(analysis: Analysis) -> None:
     measured.add_row("categories under the active mapping", str(len(analysis.categories)))
     measured.add_row("producer-fixable defects",
                      str(sum(len(v) for v in analysis.ticket_faults.values())))
+    measured.add_row("tickets after the cut-off, left out", str(analysis.after_the_cut_off))
     measured.add_row("cut-off date (as_of)", analysis.as_of.isoformat())
     console.print(measured)
     console.print()
@@ -273,20 +273,20 @@ def show_check(verdict: Verdict) -> None:
         console.print("[bold green]PASS[/bold green]")
 
 
-def show_explain(analysis: Analysis, category: str) -> None:
+def show_explain(analysis: Analysis, category: str) -> bool:
+    """False when there is no such category."""
     series = next((s for s in analysis.active if s.category == category), None)
     if series is None:
         console.print(f"[red]no category {category!r}[/red] under mapping "
                       f"{analysis.settings.mapping_version}. "
                       f"Known: {list(analysis.categories)}")
-        return
+        return False
     console.print(f"[bold]{category}[/bold] ({series.provenance()})\n")
     for bucket in series.buckets:
         console.print(f"  {bucket.exposure.note()}")
         console.print(f"    count {bucket.count}, recorded late {bucket.late_arrivals}")
     console.print()
-    claim = trend_mod.trend(series, alpha=analysis.settings.alpha,
-                            complete_only=analysis.settings.complete_only)
+    claim = analysis.claim(series)
     console.print(
         f"  {claim.headline()}" if claim
         else f"  {category}: fewer than two comparable buckets, so no claim."
@@ -303,3 +303,4 @@ def show_explain(analysis: Analysis, category: str) -> None:
     if gap:
         console.print()
         console.print(gap.note())
+    return True

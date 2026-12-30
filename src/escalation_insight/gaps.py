@@ -173,13 +173,19 @@ def assess(sop: Sop, escalations: dict[str, int]) -> tuple[TopicGap, ...]:
     )
 
 
+def _by_rate(gap: TopicGap) -> tuple[bool, float, str]:
+    """Topics with no escalations go last: they have no rate, which is not a rate of zero."""
+    rate = gap.per_escalation
+    return rate is None, -(rate or 0.0), gap.category
+
+
 def ranking(gaps: tuple[TopicGap, ...]) -> Ranking:
     by_volume = tuple(
         g.category for g in sorted(gaps, key=lambda g: (-g.questions, g.category))
     )
     by_rate = tuple(
         g.category
-        for g in sorted(gaps, key=lambda g: (-(g.per_escalation or 0.0), g.category))
+        for g in sorted(gaps, key=_by_rate)
     )
     return Ranking(by_volume=by_volume, by_rate=by_rate)
 
@@ -191,6 +197,5 @@ def why_a_gap_is_not_observable() -> str:
         "asking was simply faster than reading. Those four produce identical question counts, "
         "and only the first is fixed by writing more procedure -- while the second is made "
         "worse by it, because a longer document is a harder document to find anything in. So "
-        "the recommendation the brief asks for cannot be derived from this data, and the "
-        "topics with the most questions here are the ones the SOP already covers."
+        "the recommendation the brief asks for cannot be derived from this data."
     )

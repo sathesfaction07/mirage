@@ -20,6 +20,7 @@ analysis, and revising it is a retroactive edit of every report ever produced fr
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from collections import Counter, defaultdict
@@ -101,13 +102,14 @@ class MappingSet(BaseModel):
 
     def get(self, version: str) -> Mapping:
         if version not in self.versions:
-            known = ", ".join(sorted(self.versions))
+            known = ", ".join(self.versions)
             raise KeyError(f"no mapping version {version!r}; known versions: {known}")
         return self.versions[version]
 
     @property
     def names(self) -> tuple[str, ...]:
-        return tuple(sorted(self.versions))
+        """In the order the file gives them. Sorted by name, v10 came before v2."""
+        return tuple(self.versions)
 
 
 class VersionEffect(BaseModel):
@@ -160,11 +162,16 @@ class VersionEffect(BaseModel):
         return "\n".join(lines)
 
 
-def _counts(tickets: list[Ticket], mapping: Mapping) -> tuple[dict[str, Counter], int]:
+def _counts(
+    tickets: list[Ticket], mapping: Mapping, as_of: dt.date | None
+) -> tuple[dict[str, Counter], int]:
+    """Counts per CLOSED month. The month still running has not been reported as final."""
     per_category: dict[str, Counter] = defaultdict(Counter)
     unmapped = 0
     for ticket in tickets:
         if ticket.opened_at is None:
+            continue
+        if as_of and ticket.opened_at >= as_of.replace(day=1):
             continue
         canon = mapping.canonical(ticket.raw_category)
         if canon is None:
@@ -174,10 +181,12 @@ def _counts(tickets: list[Ticket], mapping: Mapping) -> tuple[dict[str, Counter]
     return per_category, unmapped
 
 
-def version_effect(tickets: list[Ticket], before: Mapping, after: Mapping) -> VersionEffect:
+def version_effect(
+    tickets: list[Ticket], before: Mapping, after: Mapping, as_of: dt.date | None = None
+) -> VersionEffect:
     """Compare two mapping versions over the SAME tickets."""
-    counts_before, unmapped_before = _counts(tickets, before)
-    counts_after, unmapped_after = _counts(tickets, after)
+    counts_before, unmapped_before = _counts(tickets, before, as_of)
+    counts_after, unmapped_after = _counts(tickets, after, as_of)
 
     rewritten: dict[str, dict[str, tuple[int, int]]] = {}
     for category in sorted(set(counts_before) & set(counts_after)):

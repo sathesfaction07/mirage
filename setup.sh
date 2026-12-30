@@ -22,7 +22,7 @@ assert demo.verdicts_differ
 PY
 
 echo
-echo "═══ 2. The calendar alone can decide the verdict, and it favours good news ═══"
+echo "═══ 2. The calendar alone can decide the verdict ═══"
 .venv/bin/python - <<'PY'
 from escalation_insight.evidence import claim, smallest_flip
 flip = smallest_flip()
@@ -109,16 +109,12 @@ echo "═══ 7. Some comparisons could never have found anything ═══"
 .venv/bin/python - <<'PY'
 from escalation_insight.aggregate import run
 from escalation_insight.config import Settings
-from escalation_insight.evidence import power_floor
+from escalation_insight.evidence import power_floor, power_of
 analysis = run(Settings(data_dir="data"))
 for series in analysis.active:
-    floor = power_floor(total=series.total, days_before=31, days_after=28)
-    print(f"  {series.category}: {floor.summary()}")
+    compared = analysis.claim(series)
+    print(f"  {compared.label}: {power_of(compared).summary()}")
 assert power_floor(total=4, days_before=31, days_after=28).can_detect_anything is False
-found = next(s for s in analysis.sensitivities if s.category == "misc")
-assert len(found.comparable_choices) == 12 and len(found.choices) == 24
-print(f"\n  and misc: {len(found.comparable_choices)} of {len(found.choices)} readings could "
-      "form a comparison at all -- the grain decides whether the question can be ASKED")
 PY
 
 echo

@@ -44,21 +44,21 @@ MAR = ("2026-03", 2, dt.date(2026, 3, 1), dt.date(2026, 4, 1))
 
 
 class TestWhichTwoBucketsATrendCompares:
-    def test_excluding_the_newest_bucket_changes_the_endpoints(self):
+    def test_excluding_the_newest_bucket_changes_what_is_compared(self):
         series = _series(JAN, FEB, MAR)
-        strict = trend_mod.endpoints(series, complete_only=True)
-        loose = trend_mod.endpoints(series, complete_only=False)
-        assert (strict[0].label, strict[1].label) == ("2026-01", "2026-02")
-        assert (loose[0].label, loose[1].label) == ("2026-01", "2026-03")
+        strict = trend_mod.halves(series, complete_only=True)
+        loose = trend_mod.halves(series, complete_only=False)
+        assert (strict[0][0].label, strict[1][0].label) == ("2026-01", "2026-02")
+        assert (loose[0][0].label, loose[1][0].label) == ("2026-01", "2026-03")
 
     def test_one_bucket_is_not_a_trend(self):
-        assert trend_mod.endpoints(_series(JAN), complete_only=True) is None
+        assert trend_mod.halves(_series(JAN), complete_only=True) is None
         assert trend_mod.trend(_series(JAN), alpha=0.05) is None
 
     def test_a_bucket_with_no_elapsed_time_is_not_an_endpoint(self):
         future = ("2026-09", 0, dt.date(2026, 9, 1), dt.date(2026, 10, 1))
-        pair = trend_mod.endpoints(_series(JAN, FEB, future), complete_only=False)
-        assert pair[1].label == "2026-02", "the future bucket cannot anchor anything"
+        pair = trend_mod.halves(_series(JAN, FEB, future), complete_only=False)
+        assert pair[1][-1].label == "2026-02", "the future bucket cannot anchor anything"
 
     def test_the_claim_names_the_buckets_it_used(self):
         claim = trend_mod.trend(_series(JAN, FEB), alpha=0.05)
@@ -107,7 +107,7 @@ class TestUnknownIsNotFlat:
         exact = make("c", count_before=300, count_after=300, days_before=30, days_after=30,
                      alpha=0.99)
         assert exact.rate_ratio == 1.0
-        assert exact.p_value == 1.0
+        assert exact.p_value == pytest.approx(1.0)
         assert exact.direction is Direction.UNKNOWN, "not FLAT -- there is no such answer"
 
     def test_the_enum_has_exactly_three_values(self):
@@ -116,13 +116,25 @@ class TestUnknownIsNotFlat:
 
 
 class TestTheDirectionCanBeAChoice:
-    def test_two_categories_have_their_direction_decided_by_settings(self, analysis, result):
-        assert result["settings_decide_direction"] == ["delivery_timing", "returns"]
-        for category in result["settings_decide_direction"]:
-            found = next(s for s in analysis.sensitivities if s.category == category)
-            assert found.direction_is_a_choice is True
-            assert set(found.directions) == {Direction.DOWN, Direction.UNKNOWN}
-            assert "decided by configuration, not by what happened" in found.summary()
+    def test_the_corpus_is_too_small_for_any_reading(self, result):
+        """Two categories used to be DOWN under some. See test_found_by_reading.py."""
+        assert result["settings_decide_direction"] == []
+        assert result["directions_by_category"] == {
+            category: ["UNKNOWN"] for category in result["categories"]
+        }
+
+    def test_readings_can_disagree(self):
+        def month(first, second):
+            return _series(("2026-01", first, *JAN[2:]), ("2026-02", second, *FEB[2:]))
+
+        found = trend_mod.sensitivity(
+            {("v1", "CASE", "MONTH", True): month(60, 10),
+             ("v1", "TICKET", "MONTH", True): month(60, 120)},
+            category="c", alpha=0.05,
+        )
+        assert found.direction_is_a_choice and found.contradictory
+        assert "decided by configuration, not by what happened" in found.summary()
+        assert "none says the opposite" not in found.summary()
 
     def test_nothing_survives_every_reading_on_this_corpus(self, result):
         assert result["survives_every_reading"] == []
@@ -135,7 +147,7 @@ class TestTheDirectionCanBeAChoice:
         assert len(found.choices) == 16, "8 readings could not be run"
 
     def test_never_established_is_kept_apart_from_disagreeing(self, result):
-        assert sorted(result["never_established"]) == ["misc", "packaging"]
+        assert result["never_established"] == result["categories"]
         assert not set(result["never_established"]) & set(
             result["settings_decide_direction"]
         )
@@ -294,7 +306,6 @@ class TestTheGateIsNarrowOnPurpose:
         reports = " ".join(check(analysis).reports)
         for phrase in (
             "Nobody can fix time",
-            "configuring it is a judgement, not a defect",
             "a fact about the volume",
             "A taxonomy decision",
             "may still be the right thing to do",

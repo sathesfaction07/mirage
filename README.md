@@ -83,7 +83,7 @@ period with probability equal to that period's share of the exposure, so the lat
 Binomial(n, p) and "is this split surprising" has a closed-form answer. It has to be exact,
 because the entire difficulty is that n is small.
 
-### 2. The calendar manufactures a trend, and it is biased toward good news
+### 2. The calendar manufactures a trend
 
 January has 31 days and February 28. Under a constant rate February earns **47.5%** of the
 pair, not 50% — so a perfectly ordinary February shortfall reads as improvement.
@@ -97,9 +97,8 @@ case where it does:
   testing against the real exposures  : p = 0.0312 -> UP
 ```
 
-And the bias is **asymmetric**: ignoring month length makes a decline look more real and an
-increase look less real. A monthly escalation report that never adjusts is systematically
-tilted toward reporting that things are getting better.
+Ignoring the short month makes a decline look more real and an increase look less real. From
+February to March it is the other way round: the longer month manufactures an increase.
 
 The corpus's own "3x" moves too: packaging is **3.0x by count and 3.32x by rate**.
 
@@ -175,8 +174,8 @@ March shows 2 visible escalations for `delivery_timing` with 1 more already in e
 by **50%**.
 
 > Drop the bucket and the report is silent about the only month anybody is asking about. Keep
-> it and the report shows a decline made of the calendar and the lag. There is no third
-> option, and choosing is not a statistical act.
+> it and compare counts, and there is a decline made of the calendar and the lag. Dividing by
+> the days elapsed, as this tool does, takes care of the calendar. Nothing takes care of the lag.
 
 `report` therefore says out loud that the newest bucket is excluded from every direction it
 prints, rather than letting a reader assume the numbers describe now.
@@ -190,13 +189,13 @@ packaging: with 4 escalations across the two periods, NO split would have reache
            alpha 0.05 -- not even all of them landing in one period. This comparison
            could not have produced a finding, so finding none says nothing about the world.
 
-returns:   with 16, a change would have been called only if the later period held one of
-           [0,1,2,3,12,13,14,15,16]. Anything else was going to be reported as UNKNOWN
+returns:   with 15, a change would have been called only if the later period held one of
+           [0,1,2,3,12,13,14,15]. Anything else was going to be reported as UNKNOWN
            before the data was looked at.
 ```
 
-And the bucket width decides whether the question is askable at all: `misc` occupies one
-month and two ISO weeks, so **12 of its 24 readings can form a comparison and 12 cannot.**
+On this corpus that is the whole story: **no category has a direction under any of its
+readings.** With 52 tickets, none could be expected.
 
 ### 8. An "SOP gap" is not observable
 
@@ -245,8 +244,7 @@ absence of the fourth.
 
 **2. `UNKNOWN` conflated a test that ran with a test that could not run.** A category with one
 bucket was recorded as `UNKNOWN`, the same value as a category tested under every reading and
-never convincing. `no_comparison_possible` is now separate — and chasing it produced finding 7,
-that the grain decides whether the question can be asked.
+never convincing. `no_comparison_possible` is now separate.
 
 **3. The headline contradicted itself on a zero denominator.** `headline()` said "a category
 that did not exist before cannot have increased" while `direction` returned `UP` for the same
@@ -277,14 +275,34 @@ written speculatively and removed rather than tested around.
 
 ---
 
+## Found later, by using it
+
+All 153 tests passed while these were wrong. Each now has a test that failed on the old code.
+
+| Fault | Now |
+|:--|:--|
+| **A problem that stopped was never reported as a fall.** Each category's window began at its first ticket and ended at its last, so 120 tickets in January and none after was "fewer than two buckets" | Every category covers the whole export |
+| Two categories were called `DOWN` under some weekly readings. That came from the same window, and from comparing one week with one other week out of nine | The earlier half is compared with the later half. No category has a direction |
+| From about 1,030 tickets in a comparison, every command stopped with an error | Tested with 200,000 |
+| With an earlier `--as-of`, tickets that had not happened yet were counted as "already happened" | They are left out, and the report says how many |
+| One late ticket took a whole closed month out of the comparison | Only the newest buckets can be dropped |
+| Tickets without a case number were all counted as one case | One each |
+| "What could this have found" was worked out for the wrong total and wrong months | It uses the comparison itself |
+| Version `v10` was taken to come before `v2` | The file's own order |
+| A spreadsheet export, a time in a date column or a wrong option ended in a Python error | Read, or one line saying what is wrong and where |
+| `explain` on an unknown category reported success | Exit code 2 |
+| This page said unadjusted reports are always tilted to good news | True from January to February only |
+
+---
+
 ## What `check` gates on
 
 One question: **can the producer of the export fix it?**
 
 ```
-FAILS (5, fixable at source)          REPORTS (12, not fixable there)
+FAILS (5, fixable at source)          REPORTS (14, not fixable there)
   UNMAPPED_CATEGORY                     an unfinished newest bucket
-  NO_EVENT_TIME                         a direction that depends on the settings
+  NO_EVENT_TIME                         a direction that depends on the settings (none here)
   RECORDED_BEFORE_EVENT                 a category too small to test at all
   DUPLICATE_ID                          a category a revision would delete
   ORPHAN_REOPEN                         a revision that rewrites closed months
@@ -319,6 +337,13 @@ switch the check off.
 
 ## Honest about limits
 
+- **Tickets of one case are not independent**, and the test assumes they are. Counting by
+  ticket therefore finds changes too easily. Count by case to be safe.
+- **24 readings are 24 chances to be fooled.** Nothing corrects for looking that often.
+- **Only the earlier and the later half are compared.** A rise and fall in between is missed,
+  and with an odd number of buckets the middle one is not used.
+- **The first bucket is taken as complete.** An export that begins mid-month makes it look low.
+
 - **The denominator does not exist.** How many escalations *happened* is unknowable; every
   number here counts what was recorded.
 - **A reporting-rate change is indistinguishable from a volume change.** Nothing here can
@@ -339,13 +364,14 @@ switch the check off.
 
 ## Tests
 
-**153 tests, 100% coverage**, under 2s.
+**178 tests, 99% coverage**, about 5s.
 
 ```
 tests/unit/test_evidence.py              24   the binomial, checked against hand-computed values
-tests/unit/test_mapping_buckets_units.py 44   merging, exposure, grain, the unit, censoring
-tests/unit/test_trend_gaps_gate.py       36   direction, the FLAT proof, gaps, the gate
+tests/unit/test_mapping_buckets_units.py 43   merging, exposure, grain, the unit, censoring
+tests/unit/test_trend_gaps_gate.py       37   direction, the FLAT proof, gaps, the gate
 tests/integration/test_cli.py            49   every command through the real entry point
+tests/unit/test_found_by_reading.py      25   faults found by using it
 ```
 
 The console-width fixture is **function-scoped and autouse**, and every fixture that captures

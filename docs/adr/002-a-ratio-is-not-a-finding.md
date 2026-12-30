@@ -47,8 +47,7 @@ and the tool says why in the same sentence as the number.
 
 **Good, and unexpected.** The calendar correction is **asymmetric**. Because February earns
 47.5% rather than 50%, ignoring month length makes a decline look more real and an increase
-look less real — so an unadjusted monthly escalation report is systematically biased toward
-good news. The smallest verdict flip is `1 -> 7`: p = 0.0703 (`UNKNOWN`) against an even split,
+look less real. From February to March it is the other way round. The smallest verdict flip is `1 -> 7`: p = 0.0703 (`UNKNOWN`) against an even split,
 p = 0.0312 (`UP`) against the true exposures. Found by searching rather than asserted.
 
 **Good.** `power_floor` turns a null result into a checkable statement. "We found no trend" and
@@ -79,8 +78,7 @@ being computed from 1 and 3.
 the answer matters. `math.comb` on n < 200 costs nothing.
 
 **Test against 0.5 and mention month length in a footnote.** Considered, and rejected once the
-bias turned out to be directional: a footnote does not remove a systematic tilt toward
-reporting improvement.
+bias turned out to change verdicts: a footnote does not do that.
 
 **Poisson rates with a likelihood ratio.** More natural for arrival processes and it requires
 choosing a distribution for the rate. The binomial conditions on the observed total instead,

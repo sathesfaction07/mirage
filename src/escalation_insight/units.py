@@ -16,6 +16,7 @@ Neither unit is correct, and the report says so rather than picking:
 
 from __future__ import annotations
 
+import datetime as dt
 from collections import Counter
 
 from pydantic import BaseModel, ConfigDict
@@ -23,22 +24,31 @@ from pydantic import BaseModel, ConfigDict
 from .models import Series, Ticket, Unit
 
 
-def collapse(tickets: list[Ticket], unit: Unit) -> list[Ticket]:
+def collapse(
+    tickets: list[Ticket], unit: Unit, as_of: dt.date | None = None
+) -> list[Ticket]:
     """One row per counted thing; for CASE, the EARLIEST ticket of each case.
 
     Earliest rather than latest so a case is counted in the period the problem STARTED.
     Counting it at the last touch would move work out of the month a problem began and into
     the month somebody finally gave up, which flatters the past and is equally defensible.
+
+    A ticket with no case id is a case of its own; they are not all one case. With `as_of`, a
+    ticket recorded by then is preferred, since a case with one visible ticket is visible.
     """
     if unit is Unit.TICKET:
         return list(tickets)
-    first: dict[str, Ticket] = {}
-    for ticket in tickets:
+    def order(ticket: Ticket) -> tuple[bool, dt.date]:
+        late = bool(as_of and ticket.recorded_at and ticket.recorded_at > as_of)
+        return late, ticket.opened_at
+
+    first: dict[tuple[str, int], Ticket] = {}
+    for index, ticket in enumerate(tickets):
         if ticket.opened_at is None:
             continue
-        seen = first.get(ticket.case_id)
-        if seen is None or seen.opened_at is None or ticket.opened_at < seen.opened_at:
-            first[ticket.case_id] = ticket
+        case = (ticket.case_id, -1) if ticket.case_id else ("", index)
+        if case not in first or order(ticket) < order(first[case]):
+            first[case] = ticket
     return [first[key] for key in sorted(first)]
 
 
@@ -63,6 +73,8 @@ def depths(tickets: list[Ticket]) -> tuple[CaseDepth, ...]:
     per_case: Counter[str] = Counter()
     reopens: Counter[str] = Counter()
     for ticket in tickets:
+        if not ticket.case_id:
+            continue
         per_case[ticket.case_id] += 1
         if ticket.is_reopen:
             reopens[ticket.case_id] += 1

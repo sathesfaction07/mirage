@@ -22,9 +22,9 @@ import math
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .models import Bucket, Direction, RatioClaim
+from .models import Direction, RatioClaim
 
-TOLERANCE = 1e-12
+TOLERANCE = 1e-9
 """Relative slack when asking "is this outcome no more likely than the observed one".
 
 Without it, an outcome with mathematically identical probability to the observed one -- the
@@ -35,10 +35,17 @@ is the price of doing statistics in binary floating point.
 
 
 def pmf(k: int, n: int, p: float) -> float:
-    """P(X = k) for X ~ Binomial(n, p). Exact up to float rounding of the powers."""
+    """P(X = k) for X ~ Binomial(n, p), up to float rounding.
+
+    From about 1,030 escalations the number of combinations no longer fits in a float, so
+    larger totals go through logarithms. Before, they stopped the report with an error.
+    """
     if not 0 <= k <= n:
         return 0.0
-    return math.comb(n, k) * (p**k) * ((1.0 - p) ** (n - k))
+    if n <= 1000:
+        return math.comb(n, k) * (p**k) * ((1.0 - p) ** (n - k))
+    ways = math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1)
+    return math.exp(ways + k * math.log(p) + (n - k) * math.log1p(-p))
 
 
 def two_sided_p(k: int, n: int, p: float) -> float:
@@ -80,17 +87,6 @@ def claim(
         days_before=days_before,
         days_after=days_after,
         p_value=two_sided_p(count_after, count_before + count_after, share_after),
-        alpha=alpha,
-    )
-
-
-def compare_buckets(label: str, before: Bucket, after: Bucket, *, alpha: float) -> RatioClaim:
-    return claim(
-        label,
-        count_before=before.count,
-        count_after=after.count,
-        days_before=before.exposure.elapsed_days,
-        days_after=after.exposure.elapsed_days,
         alpha=alpha,
     )
 
@@ -157,8 +153,8 @@ class CalendarBias(BaseModel):
     ordinary February shortfall as evidence of improvement.
 
     The bias is ASYMMETRIC and that is the useful part: ignoring the calendar makes a
-    DECLINE look more real than it is and an INCREASE look less real than it is. A monthly
-    escalation report that never adjusts is biased toward good news.
+    DECLINE look more real than it is and an INCREASE look less real than it is. From February
+    to March it is the other way round: the longer month manufactures an increase.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -282,6 +278,14 @@ class Underpowered(BaseModel):
         )
 
 
+def power_of(compared: RatioClaim) -> Underpowered:
+    """The same question about one comparison, with ITS two counts and ITS two lengths."""
+    return power_floor(
+        total=compared.total, days_before=compared.days_before,
+        days_after=compared.days_after, alpha=compared.alpha,
+    )
+
+
 def power_floor(
     *, total: int, days_before: int, days_after: int, alpha: float = 0.05
 ) -> Underpowered:
@@ -303,7 +307,7 @@ def why_a_ratio_is_not_a_finding() -> str:
     return (
         "A ratio is scale-free: it divides out the count, which is the only thing carrying "
         "the evidence. So the phrase \"3x\" survives being computed from 1 and 3, where a "
-        "constant rate produces that split about a third of the time. The number in a "
+        "constant rate produces a split at least that uneven 62% of the time. The number in a "
         "headline and the strength of the claim behind it are independent quantities, and "
         f"only one of them is usually printed. {Direction.UNKNOWN.value} exists in this "
         "codebase so the other answer has somewhere to go."

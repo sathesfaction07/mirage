@@ -36,9 +36,9 @@ def run():
 class TestReport:
     def test_it_leads_with_what_the_settings_decided(self, run):
         out = run("report")
-        assert "52 tickets, 5 of them carrying a producer-fixable defect" in out
+        assert "52 tickets, 6 of them carrying a producer-fixable defect" in out
         assert "0 show a direction that survives every reading" in out
-        assert "2 have their direction decided by the settings" in out
+        assert "4 were tested under every reading and never reached the threshold" in out
 
     def test_every_count_is_printed_beside_its_exposure(self, run):
         out = run("report")
@@ -69,17 +69,15 @@ class TestReport:
 class TestTrend:
     def test_it_runs_the_same_question_under_every_reading(self, run):
         out = run("trend")
-        assert "24 readings of the same escalations produce 2 distinct direction(s)" in out
-        assert "decided by configuration, not by what happened" in out
+        assert "24 readings of the same escalations produce 1 distinct direction(s)" in out
 
     def test_it_reports_a_category_a_revision_would_delete(self, run):
         out = run("trend")
         assert "does not exist at all under ['v3_split']" in out
         assert "a revision that splits a category deletes it" in out
 
-    def test_it_separates_untested_from_tested_and_unconvincing(self, run):
+    def test_unconvincing_is_not_called_flat(self, run):
         out = run("trend")
-        assert "decides whether the question can even be ASKED" in out
         assert "Every reading came back UNKNOWN" in out
         assert "not the same as the rate being flat" in out
 
@@ -157,15 +155,15 @@ class TestCensoring:
             "delivery_timing: 2026-03 is the newest bucket and it is not finished: 12 of 31"
             in out
         )
-        assert "understates the month-to-date by 33%" in out
+        assert "understates this bucket so far by 33%" in out
 
     def test_it_states_the_dilemma_without_resolving_it(self, run):
         out = run("censoring")
-        assert "silent about the only month anybody is asking about" in out
-        assert "There is no third option" in out
+        assert "silent about the only period anybody is asking about" in out
+        assert "Nothing takes care of the lag" in out
 
     def test_a_later_cutoff_leaves_nothing_censored(self, run):
-        assert "Every bucket is complete" in run("censoring", "--as-of", "2026-05-01")
+        assert "Every bucket is complete" in run("censoring", "--as-of", "2026-04-30")
 
     def test_the_module_credits_rule_monitor(self):
         from escalation_insight import buckets
@@ -234,14 +232,15 @@ class TestExplain:
         assert "documented at section 4.2" in out
 
     def test_an_unknown_category_lists_the_known_ones(self, run):
-        out = run("explain", "nonsense")
+        out = run("explain", "nonsense", expect=2)
         assert "no category 'nonsense'" in out
         assert "delivery_timing" in out and "returns" in out
 
-    def test_a_category_with_one_bucket_says_so(self, run):
+    def test_one_usable_bucket_says_so(self, run):
         """And in the SAME words `report` uses -- one fact should not have two phrasings."""
-        assert "misc: fewer than two comparable buckets, so no claim" in run("explain", "misc")
-        assert "misc: fewer than two comparable buckets, so no claim" in run("report")
+        early = ("--as-of", "2026-02-12")
+        said = "returns: fewer than two comparable buckets, so no claim"
+        assert said in run("explain", "returns", *early) and said in run("report", *early)
 
 
 class TestCheck:
@@ -263,7 +262,7 @@ class TestCheck:
         out = run("check", expect=1)
         assert "Reported and NOT failed on" in out
         assert "Nobody can fix time" in out
-        assert "configuring it is a judgement, not a defect" in out
+        assert "a fact about the volume" in out
         assert "Choosing a unit is not a defect" in out
 
     def test_it_says_why_it_declines_to_gate_on_ambiguity(self, run):
@@ -328,7 +327,7 @@ class TestSettingsChangeTheAnswer:
         assert "count 6" in v1 and "count 12" in v2
 
     def test_a_split_version_has_no_delivery_timing_at_all(self, run):
-        out = run("explain", "delivery_timing", "--mapping-version", "v3_split")
+        out = run("explain", "delivery_timing", "--mapping-version", "v3_split", expect=2)
         assert "no category 'delivery_timing'" in out
         assert "carrier_delay" in out
 

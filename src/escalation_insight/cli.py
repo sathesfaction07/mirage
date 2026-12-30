@@ -9,7 +9,7 @@ from pathlib import Path
 import click
 
 from . import render
-from .aggregate import Analysis, run
+from .aggregate import Analysis, InputError, run
 from .config import Settings
 from .gate import check as run_check
 from .models import Grain, Unit
@@ -17,7 +17,7 @@ from .models import Grain, Unit
 
 def _settings(
     data_dir: str, mapping_version: str, unit: str, grain: str, alpha: float,
-    include_newest: bool, as_of: str | None,
+    include_newest: bool, as_of: dt.datetime | None,
 ) -> Settings:
     return Settings(
         data_dir=Path(data_dir),
@@ -26,7 +26,7 @@ def _settings(
         grain=Grain(grain),
         alpha=alpha,
         complete_only=not include_newest,
-        as_of=dt.date.fromisoformat(as_of) if as_of else None,
+        as_of=as_of.date() if as_of else None,
     )
 
 
@@ -41,20 +41,27 @@ def _common(function):
         "--grain", type=click.Choice([g.value for g in Grain]), default=Grain.MONTH.value,
         show_default=True,
     )(function)
-    function = click.option("--alpha", type=float, default=0.05, show_default=True)(function)
+    function = click.option(
+        "--alpha", type=click.FloatRange(0, 1, min_open=True, max_open=True), default=0.05,
+        show_default=True,
+    )(function)
     function = click.option(
         "--include-newest/--exclude-newest", default=False, show_default=True,
         help="Include the unfinished newest bucket. Excluding it makes the report silent "
              "about the current period.",
     )(function)
     function = click.option(
-        "--as-of", default=None, help="Override the cut-off date (YYYY-MM-DD)."
+        "--as-of", type=click.DateTime(["%Y-%m-%d"]), default=None,
+        help="Override the cut-off date (YYYY-MM-DD).",
     )(function)
     return function
 
 
 def _load(**kwargs) -> Analysis:
-    return run(_settings(**kwargs))
+    try:
+        return run(_settings(**kwargs))
+    except InputError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 @click.group()
@@ -124,7 +131,8 @@ def doctor(**kwargs) -> None:
 @_common
 def explain(category: str, **kwargs) -> None:
     """Everything known about one category, with its provenance."""
-    render.show_explain(_load(**kwargs), category)
+    if not render.show_explain(_load(**kwargs), category):
+        sys.exit(2)
 
 
 @main.command()
